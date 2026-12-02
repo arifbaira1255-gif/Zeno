@@ -1,0 +1,62 @@
+name: Import Source
+
+# One-time bootstrap: copies the complete recovered source tree
+# (Worker script, static assets, D1 schema, wrangler config) from the
+# arifbaira1255-gif/aurevia repository into this one, then commits it.
+# Safe to re-run: it only adds files that are missing.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/import-source.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Zeno
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch aurevia source
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/src.tar.gz \
+            https://codeload.github.com/arifbaira1255-gif/aurevia/tar.gz/refs/heads/main
+          mkdir -p /tmp/src
+          tar -xzf /tmp/src.tar.gz -C /tmp/src --strip-components=1
+          echo "--- fetched tree ---"
+          find /tmp/src -type f | sed 's|/tmp/src/||' | sort
+
+      - name: Copy into Zeno
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/src/.github
+          rsync -a /tmp/src/ ./ --exclude '.git'
+          echo "--- Zeno tree after copy ---"
+          find . -path ./.git -prune -o -type f -print | sort
+
+      - name: Verify the worker script parses
+        run: |
+          node --check original-worker/worker.js
+          node --check pages/_worker.js
+          echo "worker syntax OK"
+
+      - name: Commit
+        run: |
+          set -euo pipefail
+          git config user.name  "arifbaira1255-gif"
+          git config user.email "arifbaira4@gmail.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "Nothing to commit — source already present."
+          else
+            git commit -m "Import complete ASA/Worker source: worker script, assets, D1 schema, wrangler config"
+            git push origin HEAD:main
+          fi
